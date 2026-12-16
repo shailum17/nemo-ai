@@ -17,6 +17,7 @@
     "dev:server": "npm run dev -w @nemo/server",
     "typecheck": "tsc -p apps/mobile --noEmit && tsc -p apps/server --noEmit",
     "test": "tsx --test apps/server/test/*.test.ts",
+    "sample": "tsx apps/server/scripts/sample.ts",
     "build": "npm run build -w @nemo/server",
     "format": "prettier --write \"{apps,packages}/**/*.{ts,tsx}\"",
     "lint": "eslint apps packages"
