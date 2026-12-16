@@ -1,0 +1,351 @@
+import { useState } from "react";
+import { View, ScrollView, useWindowDimensions } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Sparkle,
+} from "lucide-react-native";
+import { z } from "zod";
+import {
+  Button,
+  C,
+  Field,
+  Page,
+  Round,
+  S,
+  T,
+  Tap,
+  ErrorText,
+  Bar,
+  Title,
+} from "./ui";
+import { cloud, request, setToken, message } from "./lib/api";
+import Nemo from "./nemo/Nemo";
+import { useApp } from "./store";
+const slides = [
+  [
+    "Meet Nemo",
+    "See where your money goes and make a plan that fits your life.",
+  ],
+  [
+    "Spend with clarity",
+    "Track your spending, see what’s left and build a little room for your goals.",
+  ],
+  [
+    "Just ask Nemo",
+    "Get answers about your money, from this month’s bills to your next big trip.",
+  ],
+];
+type Mode = "intro" | "signup" | "login" | "forgot";
+export default function Auth() {
+  const [mode, set] = useState<Mode>("intro"),
+    [i, slide] = useState(0),
+    [email, mail] = useState(""),
+    [password, pass] = useState(""),
+    [name, rename] = useState(""),
+    [busy, wait] = useState(""),
+    [error, fail] = useState(""),
+    [shown, show] = useState(false),
+    [notice, tell] = useState("");
+  const { load } = useApp();
+  const go = (v: Mode) => {
+    set(v);
+    fail("");
+    tell("");
+    pass("");
+  };
+  const submit = async (demo = false) => {
+    wait(demo ? "demo" : "auth");
+    fail("");
+    tell("");
+    try {
+      const clean = email.trim();
+      if (!demo) {
+        if (mode === "signup" && !name.trim())
+          throw Error("What should I call you?");
+        if (!z.email().safeParse(clean).success)
+          throw Error("Enter a valid email address.");
+        if (mode !== "forgot" && password.length < 8)
+          throw Error("Use at least 8 characters for your password.");
+      }
+      if (cloud) {
+        if (mode === "forgot") {
+          const { error } = await cloud.auth.resetPasswordForEmail(clean);
+          if (error) throw error;
+          tell("Check your inbox for a reset link.");
+          return;
+        }
+        const result =
+          mode === "login"
+            ? await cloud.auth.signInWithPassword({ email: clean, password })
+            : await cloud.auth.signUp({
+                email: clean,
+                password,
+                options: { data: { name: name.trim() } },
+              });
+        if (result.error) throw result.error;
+        if (!result.data.session) {
+          go("login");
+          tell("Check your email to confirm your account first.");
+          return;
+        }
+      } else {
+        const result = await request<{ token: string }>(
+          demo ? "/demo" : "/" + mode,
+          demo ? {} : { email: clean, password, name: name.trim() },
+        );
+        await setToken(result.token);
+      }
+      await load();
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      wait("");
+    }
+  };
+  const { width, height } = useWindowDimensions(),
+    w = Math.min(540, width) - 40;
+  const size = Math.min(w * 0.92, Math.max(185, height * 0.36));
+  if (mode === "intro")
+    return (
+      <LinearGradient style={S.fill} colors={["#DEFAF0", "#FAFAF4", "#FAFAF4"]}>
+        <Page
+          bg="transparent"
+          footer={
+            <View style={{ paddingHorizontal: 22, gap: 2 }}>
+              <ErrorText text={error} />
+              <Button
+                title="Get started"
+                onPress={() => go("signup")}
+                icon={ArrowRight}
+                disabled={!!busy}
+              />
+              <Button
+                title="I have an account"
+                kind="quiet"
+                onPress={() => go("login")}
+                disabled={!!busy}
+              />
+            </View>
+          }
+        >
+          <View style={S.between}>
+            <View style={S.row}>
+              <View
+                style={{
+                  width: 20,
+                  height: 20,
+                  borderRadius: 10,
+                  backgroundColor: C.deep,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Sparkle color={C.mint} fill={C.mint} size={14} />
+              </View>
+              <T weight="heavy" size={23}>
+                nemo
+              </T>
+            </View>
+            {!cloud && (
+              <Tap
+                disabled={!!busy}
+                style={{
+                  paddingVertical: 10,
+                  paddingHorizontal: 15,
+                  borderRadius: 25,
+                  backgroundColor: "#FFFFFFB3",
+                }}
+                onPress={() => submit(true)}
+              >
+                <T size={13} color={C.deep} weight="bold">
+                  {busy ? "Opening…" : "Try demo  ↗"}
+                </T>
+              </Tap>
+            )}
+          </View>
+          <View style={[S.fill, S.center]}>
+            <View
+              style={[
+                S.center,
+                {
+                  width: size,
+                  height: size,
+                  borderRadius: size,
+                  backgroundColor: "#C7F3E4",
+                  borderWidth: 12,
+                  borderColor: "#D8F8EB",
+                },
+              ]}
+            >
+              <Nemo
+                size={size * 1.13}
+                expression={i === 0 ? "wave" : i === 1 ? "happy" : "excited"}
+                onPress={() => slide((i + 1) % 3)}
+              />
+            </View>
+            <View style={{ width: w }}>
+              <ScrollView
+                key={w}
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                contentOffset={{ x: i * w, y: 0 }}
+                onMomentumScrollEnd={(e) =>
+                  slide(
+                    Math.min(
+                      2,
+                      Math.max(
+                        0,
+                        Math.round(e.nativeEvent.contentOffset.x / w),
+                      ),
+                    ),
+                  )
+                }
+                ref={(r) => {
+                  if (r) r.scrollTo({ x: w * i, animated: true });
+                }}
+              >
+                {slides.map(([title, copy]) => (
+                  <View
+                    key={title}
+                    style={{
+                      width: w,
+                      paddingHorizontal: 10,
+                      paddingTop: 22,
+                      gap: 12,
+                      alignItems: "center",
+                    }}
+                  >
+                    <T
+                      weight="heavy"
+                      size={Math.min(38, w * 0.095)}
+                      style={{ textAlign: "center" }}
+                    >
+                      {title}
+                    </T>
+                    <T
+                      size={16}
+                      color={C.soft}
+                      style={{ textAlign: "center", maxWidth: 330 }}
+                    >
+                      {copy}
+                    </T>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+            <View style={S.row}>
+              {slides.map(([title], index) => (
+                <Tap
+                  key={title}
+                  label={title}
+                  style={{ paddingVertical: 14 }}
+                  onPress={() => slide(index)}
+                >
+                  <View
+                    style={{
+                      width: index === i ? 24 : 8,
+                      height: 8,
+                      borderRadius: 8,
+                      backgroundColor: index === i ? C.deep : "#C4DBD4",
+                    }}
+                  />
+                </Tap>
+              ))}
+            </View>
+          </View>
+        </Page>
+      </LinearGradient>
+    );
+  const signup = mode === "signup",
+    forgot = mode === "forgot";
+  return (
+    <Page>
+      <View style={S.between}>
+        <Round
+          label="Back"
+          icon={ArrowLeft}
+          onPress={() => go(forgot ? "login" : "intro")}
+        />
+        <Nemo size={96} expression={error ? "concerned" : "wave"} />
+      </View>
+      <Title>
+        {signup
+          ? "Let’s get to know you"
+          : forgot
+            ? "Reset your password"
+            : "Welcome back"}
+      </Title>
+      {signup && (
+        <Field
+          label="First name"
+          autoComplete="given-name"
+          value={name}
+          maxLength={80}
+          onChangeText={rename}
+        />
+      )}
+      <Field
+        label="Email address"
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoComplete="email"
+        value={email}
+        onChangeText={mail}
+      />
+      {!forgot && (
+        <View style={{ gap: 10 }}>
+          <Field
+            label="Password"
+            autoCapitalize="none"
+            secureTextEntry={!shown}
+            maxLength={128}
+            placeholder="At least 8 characters"
+            value={password}
+            onChangeText={pass}
+            onSubmitEditing={() => submit()}
+            style={{ paddingRight: 56 }}
+          />
+          <View style={{ position: "absolute", top: 29, right: 6 }}>
+            <Round
+              icon={shown ? EyeOff : Eye}
+              label="Toggle password"
+              onPress={() => show(!shown)}
+            />
+          </View>
+          {signup && (
+            <Bar
+              ratio={Math.min(1, password.length / 12)}
+              color={password.length >= 8 ? C.deep : C.honey}
+            />
+          )}
+        </View>
+      )}
+      {mode === "login" && cloud && (
+        <Tap onPress={() => go("forgot")}>
+          <T color={C.deep}>Forgot your password?</T>
+        </Tap>
+      )}
+      <ErrorText text={error} />
+      {!!notice && <T color={C.deep}>{notice}</T>}
+      <Button
+        title={
+          signup ? "Create account" : forgot ? "Send reset link" : "Log in"
+        }
+        busy={!!busy}
+        onPress={() => submit()}
+      />
+      {!forgot && (
+        <Button
+          title={signup ? "Already signed up? Log in" : "Create an account"}
+          kind="quiet"
+          onPress={() => go(signup ? "login" : "signup")}
+        />
+      )}
+    </Page>
+  );
+}

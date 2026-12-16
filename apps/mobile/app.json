@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "Nemo",
+    "slug": "nemo-ai",
+    "scheme": "nemo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.nemo.finance",
+      "adaptiveIcon": {
+        "backgroundColor": "#DEFAF0",
+        "foregroundImage": "./assets/adaptive.png"
+      }
+    },
+    "ios": { "bundleIdentifier": "com.nemo.finance", "supportsTablet": true },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-notifications",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 200,
+          "backgroundColor": "#DEFAF0"
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Let Nemo hear your spoken answers.",
+          "speechRecognitionPermission": "Turn spoken answers into editable text."
+        }
+      ]
+    ],
+    "web": { "bundler": "metro", "favicon": "./assets/icon.png" }
+  }
+}
