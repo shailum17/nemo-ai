@@ -1,1 +1,16 @@
-{"extends":["expo/tsconfig.base","../../tsconfig.base.json"],"compilerOptions":{"noEmit":true,"jsx":"react-jsx","moduleResolution":"bundler","module":"esnext"},"include":["app","src",".expo/types/**/*.ts"]}
+{
+  "extends": [
+    "expo/tsconfig.base",
+    "../../tsconfig.base.json"
+  ],
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "moduleResolution": "bundler",
+    "module": "esnext"
+  },
+  "include": [
+    "app",
+    "src"
+  ]
+}
