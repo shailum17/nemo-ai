@@ -10,6 +10,7 @@ import {
   PlusJakartaSans_800ExtraBold,
 } from "@expo-google-fonts/plus-jakarta-sans";
 import { Provider } from "../src/store";
+import { NotificationHandler } from "../src/lib/notifications";
 import { C } from "../src/ui";
 import Nemo from "../src/nemo/Nemo";
 export default function Layout() {
@@ -34,6 +35,7 @@ export default function Layout() {
         >
           {fonts || error ? (
             <Provider>
+              <NotificationHandler />
               <Stack
                 screenOptions={{
                   headerShown: false,
