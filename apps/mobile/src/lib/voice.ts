@@ -1,47 +1,57 @@
 import { useState, useEffect, useRef } from "react";
 import * as Speech from "expo-speech";
-import {
-  ExpoSpeechRecognitionModule as mic,
-  useSpeechRecognitionEvent,
-} from "expo-speech-recognition";
+import { mic } from "./recognition";
 export function useVoice(done: (text: string) => void) {
   const [listening, listen] = useState(false),
     [talking, talk] = useState(false),
     [transcript, set] = useState(""),
     [error, fail] = useState("");
   const active = useRef(false);
-  useSpeechRecognitionEvent("result", (e) => {
-    if (!active.current) return;
-    const t = e.results[0]?.transcript ?? "";
-    set(t);
-    if (e.isFinal && t) done(t);
-  });
-  useSpeechRecognitionEvent("error", (e) => {
-    if (active.current && e.error !== "aborted")
-      fail("Couldn’t hear that. Try again or type your answer.");
-    listen(false);
-  });
-  useSpeechRecognitionEvent("end", () => {
-    active.current = false;
-    listen(false);
-  });
+  const latest = useRef(done);
+  latest.current = done;
+  useEffect(() => {
+    if (!mic) return;
+    const result = mic.addListener("result", (e) => {
+      if (!active.current) return;
+      const t = e.results[0]?.transcript ?? "";
+      set(t);
+      if (e.isFinal && t) latest.current(t);
+    });
+    const failed = mic.addListener("error", (e) => {
+      if (active.current && e.error !== "aborted")
+        fail("Couldn’t hear that. Try again or type your answer.");
+      listen(false);
+    });
+    const end = mic.addListener("end", () => {
+      active.current = false;
+      listen(false);
+    });
+    return () => {
+      result.remove();
+      failed.remove();
+      end.remove();
+    };
+  }, []);
+  const generation = useRef(0);
   const stop = () => {
+    generation.current++;
     active.current = false;
     talk(false);
     listen(false);
     void Speech.stop();
     try {
-      mic.abort();
+      mic?.abort();
     } catch {
       /* microphone unavailable */
     }
   };
   useEffect(
     () => () => {
+      generation.current++;
       active.current = false;
       void Speech.stop();
       try {
-        mic.abort();
+        mic?.abort();
       } catch {
         /* microphone unavailable */
       }
@@ -49,7 +59,9 @@ export function useVoice(done: (text: string) => void) {
     [],
   );
   const start = async () => {
+    const turn = generation.current;
     try {
+      if (!mic) throw Error();
       if (listening) {
         mic.stop();
         return;
@@ -57,6 +69,7 @@ export function useVoice(done: (text: string) => void) {
       fail("");
       set("");
       const permission = await mic.requestPermissionsAsync();
+      if (turn !== generation.current) return;
       if (!permission.granted) throw Error();
       active.current = true;
       listen(true);
@@ -71,12 +84,20 @@ export function useVoice(done: (text: string) => void) {
   };
   const ask = (question: string) => {
     stop();
+    if (!mic) {
+      fail(
+        "Voice needs a build with speech recognition. You can type your answers here.",
+      );
+      return;
+    }
+    const turn = generation.current;
     set("");
     fail("");
     talk(true);
     Speech.speak(question, {
       language: "en-IN",
       onDone: () => {
+        if (turn !== generation.current) return;
         talk(false);
         void start();
       },

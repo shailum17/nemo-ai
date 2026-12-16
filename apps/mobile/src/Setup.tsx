@@ -57,8 +57,8 @@ const sections = [
 ];
 const age = ["Under 18", "18–24", "25–34", "35–44", "45–54", "55+"];
 const work = [
-  "Employed",
   "Self-employed",
+  "Employed",
   "Student",
   "Between jobs",
   "Retired",
@@ -79,7 +79,12 @@ const challenges = [
   "Making a plan",
 ];
 const includes = (list: string[], s: string) =>
-  list.find((v) => s.toLowerCase().includes(v.toLowerCase()));
+  list.find((v) =>
+    s
+      .toLowerCase()
+      .replaceAll("-", " ")
+      .includes(v.toLowerCase().replaceAll("-", " ")),
+  );
 export default function Setup({
   edit,
   exit,
@@ -89,6 +94,7 @@ export default function Setup({
 }) {
   const { data, update, logout, fmt } = useApp();
   const [editing, set] = useState(edit ?? 0),
+    [reviewing, review] = useState(false),
     [focus, choose] = useState(""),
     [error, fail] = useState("");
   const step = exit ? editing : data.step,
@@ -107,6 +113,11 @@ export default function Setup({
     });
   const voice = useVoice((t) => {
     const amt = spokenAmount(t);
+    if (!Number.isSafeInteger(amt) || amt > 1e12) {
+      fail("Check the amount and try again.");
+      return;
+    }
+    fail("");
     if (focus.startsWith("extra")) {
       setIncome(Number(focus.slice(5)), { name: t.slice(0, 100) });
       return;
@@ -223,6 +234,7 @@ export default function Setup({
     return () => voice.stop();
   }, [step, data.voice]);
   const go = (next: number) => {
+    if (next === 8) review(false);
     fail("");
     voice.stop();
     choose("");
@@ -234,7 +246,8 @@ export default function Setup({
       fail("Enter your name to continue.");
       return;
     }
-    if (exit && step !== 8) {
+    if ((exit || reviewing) && step !== 8) {
+      review(false);
       go(8);
       return;
     }
@@ -273,6 +286,7 @@ export default function Setup({
             label={"Speak " + key}
             onPress={() => {
               choose(key);
+              if (voice.talking) voice.stop();
               void voice.start();
             }}
           />
@@ -305,7 +319,17 @@ export default function Setup({
             <Round
               label="Go back"
               icon={step || exit ? ArrowLeft : LogOut}
-              onPress={() => (exit ? exit() : step ? go(step - 1) : logout())}
+              onPress={() =>
+                reviewing
+                  ? go(8)
+                  : exit
+                    ? exit()
+                    : step
+                      ? go(step - 1)
+                      : logout().catch(() =>
+                          fail("Unable to sign out. Please retry."),
+                        )
+              }
             />
             <Muted>{step > 0 ? step + " of 8" : "Meet your guide"}</Muted>
             <Round
@@ -329,7 +353,7 @@ export default function Setup({
                     : "See my dashboard"
                   : step === 7
                     ? "Continue without importing"
-                    : exit
+                    : exit || reviewing
                       ? "Review changes"
                       : "Continue"
               }
@@ -627,7 +651,14 @@ export default function Setup({
             </Muted>
           </Card>
           {sections.slice(1, 8).map((_, i) => (
-            <Tap key={i} style={S.between} onPress={() => go(i + 1)}>
+            <Tap
+              key={i}
+              style={S.between}
+              onPress={() => {
+                review(true);
+                go(i + 1);
+              }}
+            >
               <T weight="bold">
                 {
                   [
