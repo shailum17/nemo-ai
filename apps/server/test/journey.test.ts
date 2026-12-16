@@ -11,6 +11,30 @@ import {
   type Snapshot,
 } from "../../../packages/shared/src/index.js";
 
+test("the local web app can preflight workspace saves and account deletion", async (t) => {
+  const api = buildApp(":memory:");
+  t.after(() => api.close());
+  const origin = process.env.WEB_ORIGIN || "http://localhost:8081";
+  for (const [method, url] of [
+    ["PUT", "/workspace"],
+    ["DELETE", "/account"],
+  ]) {
+    const response = await api.inject({
+      method: "OPTIONS",
+      url,
+      headers: {
+        origin,
+        "access-control-request-method": method,
+        "access-control-request-headers": "authorization,content-type",
+      },
+    });
+    assert.equal(response.statusCode, 204);
+    assert.equal(response.headers["access-control-allow-origin"], origin);
+    const allowed = String(response.headers["access-control-allow-methods"]);
+    assert.ok(allowed.split(/,\s*/).includes(method));
+  }
+});
+
 test("authenticated PDF preview, review, budget crossing and chat share the same ledger", async (t) => {
   const api = buildApp(":memory:");
   t.after(() => api.close());

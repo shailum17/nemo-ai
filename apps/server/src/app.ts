@@ -24,6 +24,7 @@ export function buildApp(path = process.env.DB_PATH || "nemo.sqlite") {
   const store = openStore(path);
   app.addHook("onClose", async () => store.close());
   app.register(cors, {
+    methods: ["GET", "HEAD", "POST", "PUT", "DELETE"],
     origin:
       process.env.WEB_ORIGIN || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/,
   });
