@@ -201,13 +201,25 @@ export default function Dashboard() {
         <View style={S.between}>
           <View style={S.fill}>
             <T color="#C8F2E4" size={13}>
-              {balance ? "Recorded balance" : "Left to spend"}
+              {s.needsOpening
+                ? s.flags.balance === "Estimated"
+                  ? "Estimated change"
+                  : "Monthly change"
+                : s.opening !== undefined || balance
+                  ? "Recorded balance"
+                  : "Left to spend"}
             </T>
             <T weight="heavy" size={31} color="white">
-              {s.inc.length || s.out.length ? fmt(s.left) : "—"}
+              {s.inc.length ||
+              s.out.length ||
+              s.opening !== undefined ||
+              s.transfers
+                ? fmt(s.left)
+                : "—"}
             </T>
             <T size={12} color={C.mint}>
-              {s.flags.balance} · {current ? "This month" : month}
+              {s.needsOpening ? "Opening balance missing" : s.flags.balance} ·{" "}
+              {current ? "This month" : month}
             </T>
           </View>
           <View style={{ marginRight: -15, marginVertical: -12 }}>
@@ -222,18 +234,22 @@ export default function Dashboard() {
         <View style={S.between}>
           <View style={S.fill}>
             <T size={14} color="white" weight="bold">
-              {balance
-                ? "Add missing figures"
-                : s.days
-                  ? fmt(s.daily) + " / day"
-                  : "Month complete"}
+              {s.needsOpening
+                ? "Set opening balance in Money"
+                : balance
+                  ? "Add missing figures"
+                  : s.days
+                    ? fmt(s.daily) + " / day"
+                    : "Month complete"}
             </T>
             <T size={12} color="#BBDFD4">
-              {balance
-                ? "Income or expenses missing"
-                : s.days
-                  ? "Estimate for " + s.days + " days left"
-                  : "Based on recorded activity"}
+              {s.needsOpening
+                ? "Select Month to add the starting amount"
+                : balance
+                  ? "Income or expenses missing"
+                  : s.days
+                    ? "Estimate for " + s.days + " days left"
+                    : "Based on recorded activity"}
             </T>
           </View>
           <Round
@@ -410,10 +426,11 @@ export default function Dashboard() {
         )}
       </Card>
       <Muted>
-        Actuals replace estimates separately for income and spending. Savings
-        include your starting amount and recorded transfers. Daily estimates
-        divide the smaller of your balance and remaining budget across the days
-        left.
+        With an opening balance, only recorded activity changes your balance.
+        Otherwise, actuals replace estimates separately for income and spending.
+        Savings include your starting amount and recorded transfers. Daily
+        estimates divide the smaller of your balance and remaining budget across
+        the days left.
       </Muted>
       {edit && (
         <TransactionEditor initial={edit} close={() => open(undefined)} />

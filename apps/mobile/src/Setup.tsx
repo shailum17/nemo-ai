@@ -636,7 +636,11 @@ export default function Setup({
       {step === 8 && (
         <>
           <Card style={{ backgroundColor: C.pale }}>
-            <Muted>{stats.flags.balance} · Left this month</Muted>
+            <Muted>
+              {stats.needsOpening
+                ? "Monthly change · Opening balance missing"
+                : stats.flags.balance + " · Left this month"}
+            </Muted>
             <Title>{fmt(stats.left)}</Title>
             <T>
               {stats.flags.income} income · {fmt(stats.income)}

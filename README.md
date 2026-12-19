@@ -32,7 +32,9 @@ The preview profile requests an APK. Running a cloud build uploads the project t
 
 - For a new account, use [the fictional bank statement](output/pdf/nemo-demo.pdf). Run `npm run sample` to regenerate it for the current month. The generator checks all 14 rows against the real parser. Expect ₹92,000 in, ₹42,358 out and a ₹49,642 net change. Avoid importing it into the pre-populated demo, which already contains similar entries.
 - Sign up, switch between spoken and typed answers, and edit a section from the review screen. A short debounce saves changes to the API. Leave unknown amounts blank.
-- Upload a text PDF during onboarding or from Money. Review its first page and correct the suggested dates, amounts, directions and categories. Matching entries already saved are skipped. A PDF is processed in memory on the server. Only confirmed rows enter the ledger.
+- Upload a text PDF during onboarding or from Money. Review its first page and correct the suggested dates, amounts, directions and categories. Matching entries already saved are skipped. A PDF is processed in memory on the server. Only confirmed rows and opening balances enter the ledger.
+- To include money already in your account, open **Money → Month → Opening balance**. Enter the amount before the first transaction of that month. For multiple accounts, use their combined opening amount. A single-month PDF with consistent running balances starting on day one can suggest a value for you to confirm. You can set the amount later without importing again.
+- If many payments appear under Other, tap them in Money to assign categories. Chat can total UPI and bank transfers from their descriptions, but the payment method alone does not establish what you bought.
 - Tap a chart segment to filter transactions. Add, change or delete entries, compare months, and set overall and category budgets. Plan tracks savings goals independently of cash transfers.
 - Ask Nemo about spending, then ask “And last month?” Continue or delete saved conversations. Me contains account, profile, privacy and reminder controls.
 
@@ -51,7 +53,9 @@ flowchart LR
 
 The API validates a session for each protected request. Local accounts use salted password hashes and expiring random session tokens. Native clients store credentials in SecureStore. The web preview uses browser storage. The server persists one versioned workspace per user. A stale write returns HTTP 409. Reloading the saved copy discards conflicting unsaved changes.
 
-All amounts use integer minor units. The shared snapshot calculates the figures for both Home and chat. For the current and future months, actual income replaces planned income once a credit exists. Spending follows the same rule separately. Past months only show recorded activity. The first expense can therefore replace a much larger estimate. A partial ledger cannot predict unrecorded bills. The daily amount divides the smaller of the remaining balance or remaining overall budget by the remaining calendar days, floored at zero. Transfers to savings reduce the available balance without counting as ordinary spending. Frequency labels do not create future transactions. Currency selection changes display units without conversion.
+All amounts use integer minor units. Home and chat share the same calculation. A confirmed monthly opening balance plus recorded credits minus spending and transfers to savings gives the recorded balance. Each month has its own opening amount, including zero. The opening amount never counts as income. Imported months without a starting amount show the change for the month and prompt you to add the balance before calculating daily spending room.
+
+Without an opening balance, actual income replaces planned income once a credit exists. Spending follows the same rule separately. Past months only show recorded activity. A partial ledger cannot predict unrecorded bills. The daily amount divides the smaller of the remaining balance or remaining overall budget by the remaining calendar days, floored at zero. Transfers to savings reduce the available balance without counting as ordinary spending. Frequency labels do not create future transactions. Currency selection changes display units without conversion.
 
 ## Optional integrations
 

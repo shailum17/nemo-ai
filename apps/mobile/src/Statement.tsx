@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View, Image, Platform } from "react-native";
 import * as Picker from "expo-document-picker";
 import { FileUp, Plus, Check } from "lucide-react-native";
-import { total, names, type Transaction } from "@nemo/shared";
+import { total, names, prettyMonth, type Transaction } from "@nemo/shared";
 import { useApp } from "./store";
 import { request, message } from "./lib/api";
 import {
@@ -12,6 +12,7 @@ import {
   Muted,
   Card,
   Button,
+  Chip,
   Bar,
   ErrorText,
   Head,
@@ -19,7 +20,12 @@ import {
 } from "./ui";
 import Nemo from "./nemo/Nemo";
 import { Editor, Entry, makeRow } from "./Transactions";
-type Result = { pages: number; preview: string; rows: Transaction[] };
+type Result = {
+  pages: number;
+  preview: string;
+  rows: Transaction[];
+  opening?: { month: string; amount: number };
+};
 export function Statement({ done }: { done: () => void }) {
   const { data, update, fmt } = useApp();
   const [loading, set] = useState(false),
@@ -27,6 +33,7 @@ export function Statement({ done }: { done: () => void }) {
     [error, fail] = useState(""),
     [file, title] = useState(""),
     [result, show] = useState<Result>(),
+    [useOpening, confirmOpening] = useState(false),
     [edit, open] = useState<Transaction>();
   const select = async () => {
     fail("");
@@ -56,6 +63,7 @@ export function Statement({ done }: { done: () => void }) {
         "POST",
         percent,
       );
+      confirmOpening(false);
       show(result);
     } catch (e) {
       fail(message(e));
@@ -84,7 +92,7 @@ export function Statement({ done }: { done: () => void }) {
         <Head>Import a PDF</Head>
         <Muted>
           Choose a bank export with selectable text. Nemo reads it on the server
-          and keeps only the transactions you confirm.
+          and keeps only the transactions and opening balance you confirm.
         </Muted>
         <ErrorText text={error} />
         <Button
@@ -98,6 +106,14 @@ export function Statement({ done }: { done: () => void }) {
   const months = [...new Set(rows.map((r) => r.date.slice(0, 7)))]
     .sort()
     .reverse();
+  const opening =
+    result.opening &&
+    months.length === 1 &&
+    months[0] === result.opening.month &&
+    data.openingBalances?.[result.opening.month] === undefined
+      ? result.opening
+      : undefined;
+  const includeOpening = useOpening ? opening : undefined;
   const income = total(rows.filter((t) => t.type === "income")),
     out = total(rows.filter((t) => t.type === "expense"));
   const top = [
@@ -138,6 +154,20 @@ export function Statement({ done }: { done: () => void }) {
         <T color={C.deep}>
           In {fmt(income)} · Out {fmt(out)}
         </T>
+        {opening && (
+          <>
+            <Muted>
+              The running balances suggest {fmt(opening.amount)} at the start of{" "}
+              {prettyMonth(opening.month)}. Check it against your statement. Use
+              Money to set a different amount.
+            </Muted>
+            <Chip
+              title={(useOpening ? "✓ " : "") + "Include opening balance"}
+              active={useOpening}
+              onPress={() => confirmOpening(!useOpening)}
+            />
+          </>
+        )}
         {top && (
           <Muted>
             Largest outflow · {top.name} {fmt(top.sum)}
@@ -172,10 +202,22 @@ export function Statement({ done }: { done: () => void }) {
       />
       <Button
         icon={Check}
-        title={"Import " + fresh.length + " transactions"}
-        disabled={!fresh.length}
+        title={
+          includeOpening && !fresh.length
+            ? "Save opening balance"
+            : "Import " + fresh.length + " transactions"
+        }
+        disabled={!fresh.length && !includeOpening}
         onPress={() => {
-          update({ transactions: [...fresh, ...data.transactions] });
+          update({
+            transactions: [...fresh, ...data.transactions],
+            ...(includeOpening && {
+              openingBalances: {
+                ...data.openingBalances,
+                [includeOpening.month]: includeOpening.amount,
+              },
+            }),
+          });
           haptic();
           done();
         }}

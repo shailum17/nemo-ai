@@ -6,6 +6,8 @@ import {
   spending,
   names,
   monthNow,
+  prettyMonth,
+  minor,
   iso,
   total,
   categories,
@@ -22,6 +24,9 @@ import {
   Button,
   Title,
   Field,
+  Sheet,
+  ErrorText,
+  Tap,
   S,
   Round,
   Chip,
@@ -32,6 +37,72 @@ import {
 } from "../src/ui";
 import { makeRow, Entry, TransactionEditor } from "../src/Transactions";
 import { Statement } from "../src/Statement";
+function OpeningBalance({ month }: { month: string }) {
+  const { data, update, fmt } = useApp();
+  const current = data.openingBalances?.[month];
+  const [value, edit] = useState<string>();
+  const raw = value?.trim() ?? "";
+  const valid =
+    /^-?\d{1,11}(?:\.\d{1,2})?$/.test(raw) && Math.abs(minor(raw)) <= 1e12;
+  const close = () => edit(undefined);
+  const save = (amount?: number) => {
+    const openingBalances = { ...data.openingBalances };
+    if (amount === undefined) delete openingBalances[month];
+    else openingBalances[month] = amount;
+    update({ openingBalances });
+    close();
+  };
+  return (
+    <>
+      <Tap
+        style={S.between}
+        onPress={() =>
+          edit(current === undefined ? "" : (current / 100).toFixed(2))
+        }
+      >
+        <T weight="bold">Opening balance</T>
+        <T color={C.deep} weight="bold">
+          {current === undefined ? "Set amount" : fmt(current) + " · Edit"}
+        </T>
+      </Tap>
+      {value !== undefined && (
+        <Sheet title="Opening balance" close={close}>
+          <Muted>
+            Enter the balance before the first transaction of{" "}
+            {prettyMonth(month)}. Use the combined starting amount if you track
+            multiple accounts. This changes the balance without adding income.
+          </Muted>
+          <Field
+            label={"Starting amount (" + data.profile.currency + ")"}
+            placeholder="0.00"
+            keyboardType="numbers-and-punctuation"
+            value={value}
+            onChangeText={(v) => edit(v.replace(/,/g, ""))}
+          />
+          <ErrorText
+            text={
+              raw && !valid
+                ? "Enter an amount with up to two decimal places."
+                : ""
+            }
+          />
+          <Button
+            title="Save opening balance"
+            disabled={!valid}
+            onPress={() => save(minor(raw))}
+          />
+          {current !== undefined && (
+            <Button
+              title="Clear opening balance"
+              kind="quiet"
+              onPress={() => save()}
+            />
+          )}
+        </Sheet>
+      )}
+    </>
+  );
+}
 export default function Money() {
   return (
     <Guard>
@@ -138,7 +209,12 @@ function Ledger() {
           />
         ))}
       </View>
-      {period === "Month" && <Period month={month} set={select} />}
+      {period === "Month" && (
+        <>
+          <Period month={month} set={select} />
+          <OpeningBalance key={month} month={month} />
+        </>
+      )}
       {period === "Custom" && (
         <View style={S.row}>
           <View style={S.fill}>
