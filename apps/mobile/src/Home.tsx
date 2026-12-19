@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { useState } from "react";
 import { router } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
@@ -56,6 +56,7 @@ function Chart() {
   const [selected, select] = useState<Category>();
   const item = s.breakdown.find((i) => i.category === selected);
   const pick = (c: Category) => {
+    select(c);
     if (!s.actual.some((t) => t.category === c)) return;
     router.push({ pathname: "/money", params: { category: c } });
   };
@@ -76,30 +77,44 @@ function Chart() {
         >
           <Svg width={122} height={122} viewBox="0 0 120 120">
             {s.breakdown.map(({ category, amount }) => {
-              const length = (amount / s.expenses) * 2 * Math.PI * 47,
-                begin = offset;
+              const share = amount / s.expenses;
+              const length = share * 2 * Math.PI * 47;
+              const segment = {
+                cx: 60,
+                cy: 60,
+                r: 47,
+                stroke: colors[category],
+                fill: "none",
+                strokeWidth: selected === category ? 21 : 16,
+                strokeDasharray: `${Math.max(0.5, length - 2)} 300`,
+                strokeDashoffset: -offset,
+                transform: "rotate(-90 60 60)",
+              };
               offset += length;
-              return (
-                <Circle
+              const activate = () => pick(category);
+              // react-native-svg forwards native responder props to the DOM for onPress.
+              return Platform.OS === "web" ? (
+                <circle
                   key={category}
-                  cx={60}
-                  cy={60}
-                  r={47}
-                  stroke={colors[category]}
-                  fill="none"
-                  strokeWidth={selected === category ? 21 : 16}
-                  strokeDasharray={[Math.max(0.5, length - 2), 300]}
-                  strokeDashoffset={-begin}
-                  transform="rotate(-90 60 60)"
-                  onPress={() => {
-                    select(category);
-                    pick(category);
+                  {...segment}
+                  role="button"
+                  aria-label={`${names[category]}, ${Math.round(share * 100)}%`}
+                  tabIndex={0}
+                  style={{ cursor: "pointer" }}
+                  onClick={activate}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      if (!event.repeat) activate();
+                    }
                   }}
                 />
+              ) : (
+                <Circle key={category} {...segment} onPress={activate} />
               );
             })}
           </Svg>
-          <View pointerEvents="none" style={{ position: "absolute" }}>
+          <View style={{ position: "absolute", pointerEvents: "none" }}>
             <T size={16} weight="heavy">
               {item
                 ? Math.round((item.amount / s.expenses) * 100) + "%"
@@ -112,10 +127,7 @@ function Chart() {
             <Tap
               key={v.category}
               style={{ ...S.row, gap: 6 }}
-              onPress={() => {
-                select(v.category);
-                pick(v.category);
-              }}
+              onPress={() => pick(v.category)}
             >
               <View
                 style={{
