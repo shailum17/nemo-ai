@@ -61,6 +61,78 @@ test("signed rows, debit markers and recurring payments", () => {
   assert.equal(rows[1].category, "subscriptions");
   assert.equal(rows[2].type, "income");
 });
+test("quoted years and signed rupee amounts keep the reference and balance out of the payment", () => {
+  const rows = extract(
+    [
+      "Opening balance ₹1,000   Total credits ₹200   Closing balance ₹1,050.88",
+      "DATE  DETAILS  REF NO.  AMOUNT  BALANCE",
+      "01 Dec '26  Interest Cr. for 30-Nov-2026  9000000000000001  ₹0.8  ₹1,000.8",
+      "01 Dec ’26\tUPI-Credit-Example\t9000000000000002\t₹200\t₹1,200.80",
+      "02 Dec '26 UPI-Debit-Cafe 9000000000000003 -₹150 ₹1,050.80",
+      "02 Dec '26 Interest Cr. for 01-Dec-2026 9000000000000004 ₹0.08 ₹1,050.88",
+      "03 Dec '26 Missing amount 9000000000000005 ₹1,050.88",
+      "04 Dec '26 Account Transfer-Debit-REF 123456789012-Payment 9000000000000006 −₹ 50 ₹1,000.88",
+      "31 Feb '26 Invalid date 9000000000000007 ₹1 ₹1,001.88",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.date, r.description, r.type, r.amount]),
+    [
+      ["2026-12-01", "Interest Cr. for 30-Nov-2026", "income", 80],
+      ["2026-12-01", "UPI-Credit-Example", "income", 20000],
+      ["2026-12-02", "UPI-Debit-Cafe", "expense", 15000],
+      ["2026-12-02", "Interest Cr. for 01-Dec-2026", "income", 8],
+      [
+        "2026-12-04",
+        "Account Transfer-Debit-REF 123456789012-Payment",
+        "expense",
+        5000,
+      ],
+    ],
+  );
+});
+
+test("PDF reference columns can follow wrapped details without crossing into the next payment", async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([640, 480]);
+  const table = [
+    ["DATE", "DETAILS", "REF NO.", "AMOUNT", "BALANCE"],
+    [
+      "01 Dec '26",
+      "UPI-Credit-Example\nTransfer",
+      "9000000000000001",
+      "INR 200",
+      "INR 1,200.80",
+    ],
+    ["01 Dec '26", "Incomplete row"],
+    [
+      "02 Dec ’26",
+      "UPI-Debit-Cafe\nLunch paid\nvia app",
+      "9000000000000002",
+      "-INR 150",
+      "INR 1,050.80",
+    ],
+  ];
+  table.forEach((row, i) =>
+    row.forEach((value, j) =>
+      page.drawText(value, {
+        x: [26, 112, 324, 460, 548][j],
+        y: 440 - i * 60,
+        size: 10,
+        lineHeight: 13,
+      }),
+    ),
+  );
+  const result = await statement(Buffer.from(await pdf.save()));
+  assert.deepEqual(
+    result.rows.map((r) => [r.date, r.description, r.type, r.amount]),
+    [
+      ["2026-12-01", "UPI-Credit-Example Transfer", "income", 20000],
+      ["2026-12-02", "UPI-Debit-Cafe Lunch paid via app", "expense", 15000],
+    ],
+  );
+});
+
 test("real PDF yields a preview and review rows, with distinct error states", async () => {
   const pdf = await PDFDocument.create();
   const page = pdf.addPage();

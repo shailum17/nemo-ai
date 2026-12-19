@@ -27,7 +27,7 @@ const rules: [RegExp, Category][] = [
 export const categorise = (s: string) =>
   rules.find(([r]) => r.test(s))?.[1] ?? "other";
 function parseDay(s: string) {
-  let [d, m, y] = s.split(/[-/ .]/);
+  let [d, m, y] = s.replace(/['‘’]\s?/, "").split(/[-/ .]/);
   if (d.length === 4) [y, d] = [d, y];
   if (isNaN(+m))
     m = String(
@@ -52,56 +52,106 @@ function parseDay(s: string) {
     d.padStart(2, "0"),
   ].join("-");
 }
+const date =
+  /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/. ](?:\d{1,2}|[a-z]{3})[-/. ](?:\d{4}|(?:['‘’] ?)?\d{2}))(?: |$)/i;
+const referenceColumns =
+  /(?:^| )\d{12,20} ([+-]?\d[\d,]*(?:\.\d{1,2})?) ([+-]?\d[\d,]*(?:\.\d{1,2})?)$/;
+type Columns = {
+  description: string;
+  amount: string;
+  balance?: string;
+  creditAmount?: string;
+  marker?: string;
+};
+
+// In Date / Details / Ref No. / Amount / Balance tables, PDF text order
+// can put the last three cells after several lines of wrapped details.
+function referenceRow(
+  lines: string[],
+  index: number,
+  body: string,
+): Columns | undefined {
+  for (let i = index; i < Math.min(index + 8, lines.length); i++) {
+    if (i > index) {
+      if (!lines[i] || date.test(lines[i])) break;
+      body = (body + " " + lines[i]).trim();
+    }
+    const columns = body.match(referenceColumns);
+    if (columns)
+      return {
+        description: body.slice(0, columns.index),
+        amount: columns[1],
+        balance: columns[2],
+      };
+  }
+}
+
+function standardRow(body: string): Columns | undefined {
+  const nums = Array.from(
+    body.matchAll(
+      /(?:^|\s)([+-]?[\d,]+(?:\.\d{1,2})?)(?:\s*(cr|dr)\b)?(?=\s|$)/gi,
+    ),
+  );
+  if (!nums.length) return;
+  // Without known columns, prefer decimal values over numeric references.
+  const decimals = nums.filter((n) => n[1].includes("."));
+  const values = (decimals.length ? decimals : nums).slice(-3);
+  const first = values[0];
+  return {
+    description: body.slice(0, first.index),
+    amount: first[1],
+    marker: first[2]?.toLowerCase(),
+    creditAmount: values.length === 3 ? values[1][1] : undefined,
+    balance: values.length > 1 ? values.at(-1)![1] : undefined,
+  };
+}
+
 export function extract(text: string) {
   const rows: Transaction[] = [];
   let prior: number | undefined;
-  const date =
-    /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/. ](?:\d{1,2}|[a-z]{3})[-/. ](?:\d{4}|\d{2}))\s+/i;
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw
-      .trim()
-      .replace(/[₹$€£]/g, "")
-      .replace(/\bINR\s*/gi, "");
+  const lines = text.split(/\r\n?|\n/).map((raw) =>
+    raw
+      .replace(/[−﹣－]/g, "-")
+      .replace(/(?:[₹$€£]|\bINR)\s*/gi, "")
+      .replace(/(^|\s)([+-])\s+(?=\d)/g, "$1$2")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
+  const hasReferenceHeader =
+    /\bdetails\s+ref\.?\s*no\.?\s+amount\s+balance\b/i.test(text);
+  for (const [index, line] of lines.entries()) {
     const match = line.match(date);
     if (!match) continue;
     const body = line.slice(match[0].length).replace(date, "");
-    const nums = Array.from(
-      body.matchAll(
-        /(?:^|\s)([+-]?[\d,]+(?:\.\d{1,2})?)(?:\s*(cr|dr)\b)?(?=\s|$)/gi,
-      ),
-    );
-    if (!nums.length) continue;
-    // Account references can be numeric, so prefer decimal-formatted bank columns.
-    const decimals = nums.filter((n) => n[1].includes("."));
-    const values = (decimals.length ? decimals : nums).slice(-3);
-    const first = values[0],
-      last = values.at(-1)!;
-    const desc = body
-      .slice(0, first.index)
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 180);
+    // Don't treat a lone balance as the amount in an incomplete table row.
+    const needsBoth =
+      hasReferenceHeader ||
+      (/['‘’]/.test(match[1]) && /(?:^| )\d{12,20}(?: |$)/.test(body));
+    const fields =
+      referenceRow(lines, index, body) ??
+      (needsBoth ? undefined : standardRow(body));
+    if (!fields) continue;
+    const desc = fields.description.trim().slice(0, 180);
     if (!desc) continue;
-    const balance = values.length > 1 ? minor(last[1]) : undefined;
-    const amount = Math.abs(
-      minor(first[1]) || (values.length === 3 ? minor(values[1][1]) : 0),
-    );
+    const balance = fields.balance ? minor(fields.balance) : undefined;
+    const debitOrSigned = minor(fields.amount);
+    const amount = Math.abs(debitOrSigned || minor(fields.creditAmount ?? "0"));
     let credit =
-      /salary|refund|interest paid|deposit|credit|received|cashback|\bcr\b/i.test(
-        desc,
-      );
-    if (values.length === 3) credit = !minor(first[1]);
+      fields.creditAmount !== undefined
+        ? !debitOrSigned
+        : /salary|refund|interest paid|deposit|credit|received|cashback|\bcr\b/i.test(
+            desc,
+          );
     if (
       prior !== undefined &&
       balance !== undefined &&
       Math.abs(balance - prior) === amount
     )
       credit = balance > prior;
-    if (first[1].startsWith("+") || first[2]?.toLowerCase() === "cr")
-      credit = true;
+    if (fields.amount.startsWith("+") || fields.marker === "cr") credit = true;
     if (
-      first[1].startsWith("-") ||
-      first[2]?.toLowerCase() === "dr" ||
+      fields.amount.startsWith("-") ||
+      fields.marker === "dr" ||
       /\b(?:debit|dr)\b/i.test(desc)
     )
       credit = false;
