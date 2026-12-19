@@ -71,6 +71,16 @@ With no AI key, question routing uses local rules. A configured model receives t
 
 ## Deployment and checks
 
+For an existing **Render Node.js web service**, leave Root Directory blank so npm can find both workspaces. Use these settings in the Render dashboard.
+
+| Setting | Value |
+| --- | --- |
+| Build Command | `npm ci --include=dev && npm run build` |
+| Start Command | `npm start -w @nemo/server` |
+| Health Check Path | `/health` |
+
+The API binds to `0.0.0.0` when Render sets `RENDER=true` and reads the port from `PORT`. Local runs default to `127.0.0.1:8080`. Keep the development watcher (`npm run dev:server`) for local use. Configure the server environment variables above in Render, then deploy and open `/health` on the public service URL. The `cloud` and `ai` flags indicate that credentials are configured. Test sign-in and chat separately.
+
 Build the API container from the root with `docker build -f apps/server/Dockerfile -t nemo-api .`. The [Render blueprint](render.yaml) expects cloud credentials. Use persistent storage mounted at `/data` for a SQLite deployment. Check `GET /health` before configuring the mobile app. Avoid real financial information in this prototype.
 
 ```sh
