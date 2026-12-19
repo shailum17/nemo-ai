@@ -97,8 +97,26 @@ export async function reply(
   history: Message[],
   current = monthNow(),
 ): Promise<Message> {
-  const q = question.toLowerCase(),
+  const q = question.trim().toLowerCase(),
     last = history.filter((m) => m.role === "assistant").at(-1);
+  // Only the authenticated workspace can supply a profile name.
+  if (
+    /\b(?:my (?:profile |account |full |first )?name|who am i|account (?:owner|holder)|owner of (?:this|my|the) (?:nemo |bank )?account|who owns (?:this|my|the) account)\b/.test(
+      q,
+    )
+  ) {
+    const name = data.profile.name.trim();
+    const profile = name
+      ? "The name on your Nemo profile is " + name + "."
+      : "Your Nemo profile has no name saved. Add one in Me.";
+    return {
+      role: "assistant",
+      intent: "profile",
+      text: /bank|holder|owner|owns/.test(q)
+        ? profile + " I can’t verify bank account ownership."
+        : profile,
+    };
+  }
   const selection = await classify(question, last?.intent);
   const previous =
     /last month|previous month|month before/.test(q) || selection?.previous;
@@ -193,13 +211,76 @@ export async function reply(
         ? when + " • " + s.flags.income + " income is " + fmt(s.income) + "."
         : "Add your income for " + when + " in Money.",
     );
-  if (!s.out.length)
+  const balanceQuestion =
+    intent === "balance" || intent === "afford" || intent === "save";
+  const net =
+    s.netChange < 0
+      ? "a decrease of " + fmt(-s.netChange)
+      : s.netChange > 0
+        ? "an increase of " + fmt(s.netChange)
+        : "no net change";
+  if (balanceQuestion && s.needsOpening)
+    return answer(
+      when +
+        " shows " +
+        net +
+        (s.flags.income === "Estimated" || s.flags.expenses === "Estimated"
+          ? " including estimates"
+          : " from recorded transactions") +
+        ". I don’t have your starting balance, so I can’t tell how much is available. Set Opening balance in Money for " +
+        when +
+        ".",
+    );
+  if (!s.out.length && !(balanceQuestion && s.opening !== undefined))
     return answer(
       "I don’t have expenses for " +
         when +
         ". Add a transaction or import a statement in Money.",
     );
   const top = s.breakdown[0];
+  if (
+    (intent === "largest" || intent === "reduce") &&
+    top?.category === "other" &&
+    s.flags.expenses === "Actual"
+  ) {
+    const unclassified = s.out.filter((t) => t.category === "other");
+    const upi = total(
+      unclassified.filter((t) => /\bupi\b/i.test(t.description)),
+    );
+    const bank = total(
+      unclassified.filter(
+        (t) =>
+          !/\bupi\b/i.test(t.description) &&
+          /\b(?:account transfer|imps|neft|rtgs)\b/i.test(t.description),
+      ),
+    );
+    const known = s.breakdown[1];
+    const biggest = unclassified.reduce((a, b) =>
+      a.amount >= b.amount ? a : b,
+    );
+    return answer(
+      basis +
+        fmt(top.amount) +
+        " of " +
+        fmt(s.expenses) +
+        " is under Other. I can’t tell what those payments were for. " +
+        (upi ? "UPI payments total " + fmt(upi) + " within Other. " : "") +
+        (bank ? "Bank transfers total " + fmt(bank) + " within Other. " : "") +
+        (known
+          ? "The largest named category is " +
+            names[known.category] +
+            " at " +
+            fmt(known.amount) +
+            ". "
+          : "") +
+        "The largest entry in Other was " +
+        fmt(biggest.amount) +
+        " on " +
+        biggest.date +
+        ". " +
+        "In Money, filter by Other and tap a payment to set its category.",
+    );
+  }
   if (intent === "largest")
     return answer(
       basis +
@@ -291,19 +372,34 @@ export async function reply(
         ").",
     );
   }
-  if (!s.inc.length)
+  if (!s.inc.length && !(balanceQuestion && s.opening !== undefined))
     return answer(
       "What is your income for " +
         when +
         "? Add it in Money so I can work out your balance.",
     );
   const head =
-    when +
-    " • " +
-    s.flags.income.toLowerCase() +
-    " income and " +
-    s.flags.expenses.toLowerCase() +
-    " expenses. ";
+    s.opening !== undefined && balanceQuestion
+      ? when +
+        " • " +
+        fmt(s.opening) +
+        " opening balance, " +
+        fmt(s.income) +
+        " in, " +
+        fmt(s.expenses) +
+        " spent" +
+        (s.transfers
+          ? ", " + fmt(s.transfers) + " transferred to savings"
+          : "") +
+        ". Your recorded balance is " +
+        fmt(s.left) +
+        ". "
+      : when +
+        " • " +
+        s.flags.income.toLowerCase() +
+        " income and " +
+        s.flags.expenses.toLowerCase() +
+        " expenses. ";
   if (intent === "net")
     return answer(
       head +
@@ -318,11 +414,11 @@ export async function reply(
     const goal = data.goals.find((g) => g.saved < g.target);
     return answer(
       head +
-        (s.left <= 0
+        (s.netChange <= 0
           ? "There’s no surplus in these figures. Review fixed costs first."
           : "You have " +
-            fmt(s.left) +
-            " left before unrecorded bills. " +
+            fmt(s.netChange) +
+            " in monthly surplus before unrecorded bills. " +
             (goal
               ? "Your " +
                 goal.name +
@@ -334,25 +430,37 @@ export async function reply(
     );
   }
   if (intent === "afford") {
-    const available = Math.min(s.left, s.overall?.remaining ?? Infinity);
+    const available = s.available ?? 0;
     const number = q.match(/\d[\d,]*(?:\.\d+)?\s*k?/)?.[0].trim();
     const amount = number
       ? minor(number.replace("k", "")) * (number.endsWith("k") ? 1000 : 1)
       : 0;
     return answer(
       head +
-        (amount
+        (amount > available
           ? fmt(amount) +
-            " extra would leave " +
-            fmt(available - amount) +
-            " within your available funds and budget."
-          : fmt(available) +
-            " of room before upcoming costs. " +
-            (s.days ? "That’s about " + fmt(s.daily) + " a day. " : "") +
-            "What purchase are you considering?"),
-      available < amount ? "concerned" : "happy",
+            " would exceed the available amount by " +
+            fmt(amount - available) +
+            "."
+          : !available
+            ? "There’s no room for extra spending within your recorded funds and budget."
+            : amount
+              ? fmt(amount) +
+                " extra would leave " +
+                fmt(available - amount) +
+                " within your available funds and budget."
+              : fmt(available) +
+                " is available before any unrecorded bills, within your budget if set. " +
+                (s.days ? "That’s about " + fmt(s.daily) + " a day. " : "") +
+                "What purchase are you considering?"),
+      !available || available < amount ? "concerned" : "happy",
     );
   }
+  if (s.opening !== undefined)
+    return answer(
+      head + "That’s " + net + " this month.",
+      s.left < 0 ? "concerned" : "happy",
+    );
   return answer(
     head +
       fmt(s.income) +

@@ -107,8 +107,14 @@ function standardRow(body: string): Columns | undefined {
 }
 
 export function extract(text: string) {
+  return readStatement(text).rows;
+}
+
+function readStatement(text: string) {
   const rows: Transaction[] = [];
   let prior: number | undefined;
+  let opening: number | undefined;
+  let running: number | undefined;
   const lines = text.split(/\r\n?|\n/).map((raw) =>
     raw
       .replace(/[−﹣－]/g, "-")
@@ -166,7 +172,24 @@ export function extract(text: string) {
       category: credit ? "income" : categorise(desc),
       source: "statement",
     });
-    if (result.success) rows.push(result.data);
+    if (!result.success) continue;
+    const row = result.data;
+    // Suggest a start only when the rows begin on day one and every running
+    // balance reconciles in order. The user still confirms it during review.
+    const change = credit ? amount : -amount;
+    if (!rows.length) {
+      if (balance !== undefined && row.date.endsWith("-01"))
+        opening = balance - change;
+    } else if (
+      running === undefined ||
+      balance !== running + change ||
+      row.date < rows.at(-1)!.date ||
+      row.date.slice(0, 7) !== rows[0].date.slice(0, 7)
+    ) {
+      opening = undefined;
+    }
+    running = balance;
+    rows.push(row);
   }
   const seen = new Map<string, Transaction>();
   for (const t of rows) {
@@ -180,7 +203,13 @@ export function extract(text: string) {
       other.recurring = t.recurring = true;
     seen.set(key, t);
   }
-  return rows;
+  return {
+    rows,
+    opening:
+      opening !== undefined && Math.abs(opening) <= 1e12 && rows.length > 1
+        ? { month: rows[0].date.slice(0, 7), amount: opening }
+        : undefined,
+  };
 }
 export async function statement(input: Buffer) {
   if (!input.subarray(0, 5).equals(Buffer.from("%PDF-")))
@@ -196,7 +225,7 @@ export async function statement(input: Buffer) {
     const doc = await parser.getText({ cellSeparator: "\t", pageJoiner: "" });
     if (!doc.pages.some((p) => p.text.trim().length > 5))
       fail(400, "This looks like a scan. Try a PDF with selectable text.");
-    const rows = extract(doc.text);
+    const { rows, opening } = readStatement(doc.text);
     if (!rows.length)
       fail(
         400,
@@ -204,7 +233,7 @@ export async function statement(input: Buffer) {
       );
     const cover = (await parser.getScreenshot({ first: 1, desiredWidth: 640 }))
       .pages[0];
-    return { pages: doc.total, preview: cover.dataUrl, rows };
+    return { pages: doc.total, preview: cover.dataUrl, rows, opening };
   } catch (e) {
     if (e instanceof Error && "statusCode" in e) throw e;
     fail(

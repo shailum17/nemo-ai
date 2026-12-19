@@ -135,6 +135,9 @@ export const prefsSchema = z.object({
 });
 export const stateSchema = z.object({
   profile: profileSchema,
+  openingBalances: z
+    .record(monthSchema, z.number().int().min(-1e12).max(1e12))
+    .optional(),
   step: z.number().int().min(0).max(8),
   complete: z.boolean(),
   voice: z.boolean(),
@@ -214,7 +217,7 @@ export function money(value: number, p: Pick<Profile, "currency" | "locale">) {
   return new Intl.NumberFormat(p.locale, {
     style: "currency",
     currency: p.currency,
-    minimumFractionDigits: 0,
+    minimumFractionDigits: value % 100 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(value / 100);
 }
@@ -268,17 +271,23 @@ export function snapshot(data: Data, month: string, today = iso()) {
   );
   const transfers = total(actual.filter((t) => t.category === "savings"));
   const forecast = month >= today.slice(0, 7);
+  const opening = data.openingBalances?.[month];
+  const needsOpening =
+    opening === undefined && actual.some((t) => t.source === "statement");
+  // A confirmed starting balance tracks recorded activity, without projected pay or bills.
+  const usePlan = forecast && opening === undefined;
   const inc =
-    credits.length || !forecast
+    credits.length || !usePlan
       ? credits
       : plan.filter((t) => t.type === "income");
   const out =
-    debits.length || !forecast
+    debits.length || !usePlan
       ? debits
       : plan.filter((t) => t.type === "expense");
   const income = total(inc),
     expenses = total(out),
-    left = income - expenses - transfers;
+    netChange = income - expenses - transfers,
+    left = (opening ?? 0) + netChange;
   const breakdown = spending
     .map((category) => ({
       category,
@@ -302,22 +311,26 @@ export function snapshot(data: Data, month: string, today = iso()) {
       : forecast
         ? lastDay
         : 0;
-  const daily = days
-    ? Math.floor(
-        Math.max(0, Math.min(left, overall?.remaining ?? Infinity)) / days,
-      )
-    : 0;
+  const available = needsOpening
+    ? undefined
+    : Math.max(0, Math.min(left, overall?.remaining ?? Infinity));
+  const daily =
+    days && available !== undefined ? Math.floor(available / days) : 0;
   const incEstimate = inc.length > 0 && !credits.length,
     outEstimate = out.length > 0 && !debits.length;
   const flags = {
     income: incEstimate ? "Estimated" : inc.length ? "Actual" : "Missing",
     expenses: outEstimate ? "Estimated" : out.length ? "Actual" : "Missing",
     balance:
-      !inc.length || !out.length
-        ? "Partial"
-        : incEstimate || outEstimate
-          ? "Estimated"
-          : "Calculated",
+      opening !== undefined
+        ? "Calculated"
+        : !inc.length || !out.length
+          ? "Partial"
+          : incEstimate || outEstimate
+            ? "Estimated"
+            : needsOpening
+              ? "Net change"
+              : "Calculated",
   };
   const savings =
     p.savings +
@@ -333,7 +346,12 @@ export function snapshot(data: Data, month: string, today = iso()) {
         fmt(-b.remaining) +
         " above budget.",
     );
-  if (breakdown[0])
+  if (!outEstimate && breakdown[0]?.category === "other")
+    insights.push(
+      fmt(breakdown[0].amount) +
+        " is under Other. Categorise those payments in Money to see where you spend most.",
+    );
+  else if (breakdown[0])
     insights.push(
       names[breakdown[0].category] +
         " is your largest " +
@@ -348,7 +366,13 @@ export function snapshot(data: Data, month: string, today = iso()) {
         fmt(breakdown.find((b) => b.category === "subscriptions")!.amount) +
         " this month.",
     );
-  if (inc.length && out.length)
+  if (needsOpening)
+    insights.push(
+      "Add the opening balance for " +
+        prettyMonth(month) +
+        " in Money to calculate your balance.",
+    );
+  else if (inc.length && out.length)
     insights.push(
       left >= 0
         ? fmt(left) +
@@ -357,7 +381,7 @@ export function snapshot(data: Data, month: string, today = iso()) {
               ? "planned costs"
               : "recorded outflows") +
             "."
-        : "Outflows exceed income by " + fmt(-left) + ".",
+        : "The calculated shortfall is " + fmt(-left) + ".",
     );
   return {
     month,
@@ -366,6 +390,10 @@ export function snapshot(data: Data, month: string, today = iso()) {
     out,
     income,
     expenses,
+    opening,
+    needsOpening,
+    netChange,
+    available,
     left,
     transfers,
     breakdown,
