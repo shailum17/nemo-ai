@@ -22,7 +22,7 @@ import {
   Bar,
   Title,
 } from "./ui";
-import { cloud, request, setToken, message } from "./lib/api";
+import { cloud, configError, request, setToken, message } from "./lib/api";
 import Nemo from "./nemo/Nemo";
 import { useApp } from "./store";
 const slides = [
@@ -40,6 +40,8 @@ const slides = [
   ],
 ];
 type Mode = "intro" | "signup" | "login" | "forgot";
+const fields = ["name", "email", "password"] as const;
+const emailFormat = z.email();
 export default function Auth() {
   const [mode, set] = useState<Mode>("intro"),
     [i, slide] = useState(0),
@@ -47,30 +49,45 @@ export default function Auth() {
     [password, pass] = useState(""),
     [name, rename] = useState(""),
     [busy, wait] = useState(""),
-    [error, fail] = useState(""),
+    [invalid, markInvalid] = useState<(typeof fields)[number]>(),
+    [serverError, fail] = useState(""),
     [shown, show] = useState(false),
     [notice, tell] = useState("");
   const { load } = useApp();
+  const clean = email.trim();
+  const errors = {
+    name: mode === "signup" && !name.trim() ? "What should I call you?" : "",
+    email: emailFormat.safeParse(clean).success
+      ? ""
+      : "Enter a valid email address.",
+    password:
+      mode !== "forgot" && password.length < 8
+        ? "Use at least 8 characters for your password."
+        : "",
+  };
+  const error = invalid ? errors[invalid] : serverError;
+  const edit = (setValue: (text: string) => void) => (text: string) => {
+    setValue(text);
+    fail("");
+    tell("");
+  };
   const go = (v: Mode) => {
     set(v);
+    markInvalid(undefined);
     fail("");
     tell("");
     pass("");
+    show(false);
   };
   const submit = async (demo = false) => {
-    wait(demo ? "demo" : "auth");
+    if (busy || configError) return;
     fail("");
     tell("");
+    const field = demo ? undefined : fields.find((key) => errors[key]);
+    markInvalid(field);
+    if (field) return;
+    wait(demo ? "demo" : "auth");
     try {
-      const clean = email.trim();
-      if (!demo) {
-        if (mode === "signup" && !name.trim())
-          throw Error("What should I call you?");
-        if (!z.email().safeParse(clean).success)
-          throw Error("Enter a valid email address.");
-        if (mode !== "forgot" && password.length < 8)
-          throw Error("Use at least 8 characters for your password.");
-      }
       if (cloud) {
         if (mode === "forgot") {
           const { error } = await cloud.auth.resetPasswordForEmail(clean);
@@ -116,18 +133,18 @@ export default function Auth() {
           bg="transparent"
           footer={
             <View style={{ paddingHorizontal: 22, gap: 2 }}>
-              <ErrorText text={error} />
+              <ErrorText text={configError || error} />
               <Button
                 title="Get started"
                 onPress={() => go("signup")}
                 icon={ArrowRight}
-                disabled={!!busy}
+                disabled={!!busy || !!configError}
               />
               <Button
                 title="I have an account"
                 kind="quiet"
                 onPress={() => go("login")}
-                disabled={!!busy}
+                disabled={!!busy || !!configError}
               />
             </View>
           }
@@ -150,7 +167,7 @@ export default function Auth() {
                 nemo
               </T>
             </View>
-            {!cloud && (
+            {!cloud && !configError && (
               <Tap
                 disabled={!!busy}
                 style={{
@@ -286,7 +303,7 @@ export default function Auth() {
           autoComplete="given-name"
           value={name}
           maxLength={80}
-          onChangeText={rename}
+          onChangeText={edit(rename)}
         />
       )}
       <Field
@@ -295,18 +312,20 @@ export default function Auth() {
         autoCapitalize="none"
         autoComplete="email"
         value={email}
-        onChangeText={mail}
+        onChangeText={edit(mail)}
       />
       {!forgot && (
         <View style={{ gap: 10 }}>
           <Field
             label="Password"
             autoCapitalize="none"
+            autoComplete={signup ? "new-password" : "current-password"}
+            autoCorrect={false}
             secureTextEntry={!shown}
             maxLength={128}
             placeholder="At least 8 characters"
             value={password}
-            onChangeText={pass}
+            onChangeText={edit(pass)}
             onSubmitEditing={() => submit()}
             style={{ paddingRight: 56 }}
           />
@@ -330,13 +349,14 @@ export default function Auth() {
           <T color={C.deep}>Forgot your password?</T>
         </Tap>
       )}
-      <ErrorText text={error} />
+      <ErrorText text={configError || error} />
       {!!notice && <T color={C.deep}>{notice}</T>}
       <Button
         title={
           signup ? "Create account" : forgot ? "Send reset link" : "Log in"
         }
         busy={!!busy}
+        disabled={!!configError}
         onPress={() => submit()}
       />
       {!forgot && (

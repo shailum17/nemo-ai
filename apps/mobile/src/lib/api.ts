@@ -6,10 +6,22 @@ const host =
   Platform.OS === "web"
     ? window.location.hostname
     : Constants.expoConfig?.hostUri?.split(":")[0] || "127.0.0.1";
-export const base =
-  process.env.EXPO_PUBLIC_API_URL || "http://" + host + ":8080";
-const url = process.env.EXPO_PUBLIC_SUPABASE_URL,
-  key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+export const base = (
+  process.env.EXPO_PUBLIC_API_URL?.trim() || "http://" + host + ":8080"
+).replace(/\/+$/, "");
+const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim(),
+  key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim();
+export const configError = key?.startsWith("sb_secret_")
+  ? "Remove the private Supabase key from Expo and use the publishable key."
+  : url && !key
+    ? "Cloud sign-in needs EXPO_PUBLIC_SUPABASE_ANON_KEY. Set the Supabase publishable key and reload the app."
+    : key && !url
+      ? "Cloud sign-in needs EXPO_PUBLIC_SUPABASE_URL. Set the project URL and reload the app."
+      : Platform.OS === "android" &&
+          !__DEV__ &&
+          /\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(base)
+        ? "This build points to the phone itself. Set EXPO_PUBLIC_API_URL in Expo and rebuild the app."
+        : "";
 const storage =
   Platform.OS === "web"
     ? {
@@ -23,7 +35,7 @@ const storage =
         removeItem: SecureStore.deleteItemAsync,
       };
 export const cloud =
-  url && key
+  !configError && url && key
     ? createClient(url, key, {
         auth: {
           storage,
@@ -56,11 +68,13 @@ export async function request<T>(
   method = body === undefined ? "GET" : "POST",
   progress?: (n: number) => void,
 ): Promise<T> {
+  if (configError) throw new Error(configError);
   const auth = await token();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open(method, base + path);
-    xhr.timeout = 45000;
+    // A sleeping Render instance can take about a minute to start.
+    xhr.timeout = 90000;
     if (auth) xhr.setRequestHeader("Authorization", "Bearer " + auth);
     if (body && !(body instanceof FormData))
       xhr.setRequestHeader("Content-Type", "application/json");
@@ -77,9 +91,19 @@ export async function request<T>(
         reject(new Error("Unexpected server response. Check the API address."));
       }
     };
-    xhr.onerror = xhr.ontimeout = () =>
+    xhr.ontimeout = () =>
       reject(
-        new Error("Can’t reach Nemo. Check your connection and API address."),
+        new Error(
+          "Nemo took too long to respond. The server may be starting up. Please retry.",
+        ),
+      );
+    xhr.onerror = () =>
+      reject(
+        new Error(
+          "Can’t reach Nemo at " +
+            base +
+            ". Check your connection and try again.",
+        ),
       );
     xhr.send(body instanceof FormData ? body : JSON.stringify(body));
   });
