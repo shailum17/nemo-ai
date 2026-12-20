@@ -34,12 +34,19 @@ const storage =
         setItem: SecureStore.setItemAsync,
         removeItem: SecureStore.deleteItemAsync,
       };
+// Supabase consumes the recovery fragment during client initialization, before
+// React may have mounted. Keep that session separate from a normal sign-in.
+export const recoveryLink =
+  Platform.OS === "web" &&
+  (new URLSearchParams(window.location.hash.slice(1)).get("type") ===
+    "recovery" ||
+    new URLSearchParams(window.location.search).get("type") === "recovery");
 export const cloud =
   !configError && url && key
     ? createClient(url, key, {
         auth: {
           storage,
-          persistSession: true,
+          persistSession: !recoveryLink,
           autoRefreshToken: true,
           detectSessionInUrl: Platform.OS === "web",
         },

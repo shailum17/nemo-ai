@@ -10,6 +10,8 @@ import {
   PlusJakartaSans_800ExtraBold,
 } from "@expo-google-fonts/plus-jakarta-sans";
 import { Provider } from "../src/store";
+import { recoveryLink } from "../src/lib/api";
+import ResetPassword from "../src/ResetPassword";
 import { NotificationHandler } from "../src/lib/notifications";
 import { C } from "../src/ui";
 import Nemo from "../src/nemo/Nemo";
@@ -33,7 +35,9 @@ export default function Layout() {
             backgroundColor: C.bg,
           }}
         >
-          {fonts || error ? (
+          {recoveryLink ? (
+            <ResetPassword />
+          ) : fonts || error ? (
             <Provider>
               <NotificationHandler />
               <Stack
