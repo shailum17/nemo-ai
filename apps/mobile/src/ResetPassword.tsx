@@ -59,7 +59,7 @@ export default function ResetPassword() {
   }
 
   return (
-    <Page>
+    <Page maxWidth={640}>
       <Title>{state === "done" ? "Password updated" : "Reset password"}</Title>
       {state === "checking" ? (
         <Muted>Checking your reset link…</Muted>

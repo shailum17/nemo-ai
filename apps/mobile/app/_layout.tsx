@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { Stack } from "expo-router";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -29,7 +29,7 @@ export default function Layout() {
         <View
           style={{
             width: "100%",
-            maxWidth: 540,
+            maxWidth: Platform.OS === "web" ? 1120 : 540,
             flex: 1,
             alignSelf: "center",
             backgroundColor: C.bg,

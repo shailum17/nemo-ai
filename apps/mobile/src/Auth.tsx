@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { View, ScrollView, useWindowDimensions } from "react-native";
+import { useEffect, useState } from "react";
+import { Platform, View, ScrollView, useWindowDimensions } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import {
   ArrowLeft,
@@ -40,6 +40,7 @@ const slides = [
   ],
 ];
 type Mode = "intro" | "signup" | "login" | "forgot";
+const introWidth = Platform.OS === "web" ? 720 : 540;
 const fields = ["name", "email", "password"] as const;
 const emailFormat = z.email();
 export default function Auth() {
@@ -51,10 +52,18 @@ export default function Auth() {
     [busy, wait] = useState(""),
     [invalid, markInvalid] = useState<(typeof fields)[number]>(),
     [serverError, fail] = useState(""),
+    [resetSentTo, setResetSentTo] = useState(""),
     [shown, show] = useState(false),
     [notice, tell] = useState("");
   const { load } = useApp();
   const clean = email.trim();
+  const resetPending =
+    mode === "forgot" && !!resetSentTo && clean.toLowerCase() === resetSentTo;
+  useEffect(() => {
+    if (!resetSentTo) return;
+    const timer = setTimeout(() => setResetSentTo(""), 60000);
+    return () => clearTimeout(timer);
+  }, [resetSentTo]);
   const errors = {
     name: mode === "signup" && !name.trim() ? "What should I call you?" : "",
     email: emailFormat.safeParse(clean).success
@@ -80,7 +89,7 @@ export default function Auth() {
     show(false);
   };
   const submit = async (demo = false) => {
-    if (busy || configError) return;
+    if (busy || configError || resetPending) return;
     fail("");
     tell("");
     const field = demo ? undefined : fields.find((key) => errors[key]);
@@ -91,7 +100,18 @@ export default function Auth() {
       if (cloud) {
         if (mode === "forgot") {
           const { error } = await cloud.auth.resetPasswordForEmail(clean);
+          if (
+            error?.status === 429 ||
+            error?.code === "over_email_send_rate_limit" ||
+            error?.code === "over_request_rate_limit"
+          ) {
+            fail(
+              "Reset emails are temporarily limited. Check your inbox and spam folder for a recent link, or try again later.",
+            );
+            return;
+          }
           if (error) throw error;
+          setResetSentTo(clean.toLowerCase());
           tell("Check your inbox for a reset link.");
           return;
         }
@@ -124,12 +144,13 @@ export default function Auth() {
     }
   };
   const { width, height } = useWindowDimensions(),
-    w = Math.min(540, width) - 40;
+    w = Math.min(introWidth, width) - 40;
   const size = Math.min(w * 0.92, Math.max(185, height * 0.36));
   if (mode === "intro")
     return (
       <LinearGradient style={S.fill} colors={["#DEFAF0", "#FAFAF4", "#FAFAF4"]}>
         <Page
+          maxWidth={introWidth}
           bg="transparent"
           footer={
             <View style={{ paddingHorizontal: 22, gap: 2 }}>
@@ -281,7 +302,7 @@ export default function Auth() {
   const signup = mode === "signup",
     forgot = mode === "forgot";
   return (
-    <Page>
+    <Page maxWidth={640}>
       <View style={S.between}>
         <Round
           label="Back"
@@ -353,10 +374,16 @@ export default function Auth() {
       {!!notice && <T color={C.deep}>{notice}</T>}
       <Button
         title={
-          signup ? "Create account" : forgot ? "Send reset link" : "Log in"
+          signup
+            ? "Create account"
+            : resetPending
+              ? "Reset link requested"
+              : forgot
+                ? "Send reset link"
+                : "Log in"
         }
         busy={!!busy}
-        disabled={!!configError}
+        disabled={!!configError || resetPending}
         onPress={() => submit()}
       />
       {!forgot && (
