@@ -40,6 +40,18 @@ import {
   haptic,
 } from "../src/ui";
 
+function historyTime(updated: string) {
+  const date = new Date(updated);
+  if (Number.isNaN(date.getTime()) || !updated.includes("T")) return updated;
+  return date.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export default function ChatPage() {
   return (
     <Guard>
@@ -276,7 +288,7 @@ function Room() {
                   <T color={C.soft} size={13} lines={1}>
                     {c.messages.at(-1)?.text}
                   </T>
-                  <Muted>{c.updated.slice(0, 10)}</Muted>
+                  <Muted>{historyTime(c.updated)}</Muted>
                 </Tap>
                 <Round
                   icon={Trash2}

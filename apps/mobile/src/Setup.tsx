@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { View } from "react-native";
 import {
   ArrowLeft,
@@ -101,8 +101,31 @@ export default function Setup({
     p = data.profile;
   const patch = (v: Partial<Profile>) =>
     update((d) => ({ ...d, profile: { ...d.profile, ...v } }));
-  const setIncome = (i: number, v: Partial<Profile["income"][0]>) =>
+  // Keep the original total when a monthly preview rounds to the nearest paise.
+  const exactAnnual = useRef<number | undefined>(undefined);
+  const setIncome = (i: number, v: Partial<Profile["income"][0]>) => {
+    if (i === 0 && v.amount !== undefined) {
+      exactAnnual.current = undefined;
+      fail("");
+    }
     patch({ income: p.income.map((a, j) => (i === j ? { ...a, ...v } : a)) });
+  };
+  const switchIncomePeriod = (annual: boolean) => {
+    if (annual === p.annual) return;
+    const [main, ...additional] = p.income;
+    if (!annual) exactAnnual.current = main.amount;
+    const amount = annual
+      ? (exactAnnual.current ?? main.amount * 12)
+      : Math.round(main.amount / 12);
+    if (amount > 1e12) {
+      fail(
+        "The annual amount exceeds the supported range. Check the monthly amount.",
+      );
+      return;
+    }
+    fail("");
+    patch({ annual, income: [{ ...main, amount }, ...additional] });
+  };
   const expense = (c: Category, v: number) =>
     patch({ expenses: { ...p.expenses, [c]: v } });
   const multi = (key: "goals" | "challenges", item: string) =>
@@ -313,6 +336,7 @@ export default function Setup({
   return (
     <Page
       key={step}
+      maxWidth={760}
       top={
         <View style={S.group}>
           <View style={S.between}>
@@ -502,7 +526,7 @@ export default function Setup({
           {choices(
             ["Monthly", "Annual"],
             [p.annual ? "Annual" : "Monthly"],
-            (v) => patch({ annual: v === "Annual" }),
+            (v) => switchIncomePeriod(v === "Annual"),
           )}
           {p.income.map((item, i) => (
             <Card key={i}>

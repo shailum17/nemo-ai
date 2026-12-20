@@ -11,6 +11,7 @@ import {
   Platform,
   ActivityIndicator,
   RefreshControl,
+  useWindowDimensions,
   type TextInputProps,
   type ViewStyle,
   type TextStyle,
@@ -393,6 +394,7 @@ export function Page({
   children,
   footer,
   top,
+  maxWidth,
   onRefresh,
   refreshing = false,
   bg = C.bg,
@@ -400,6 +402,7 @@ export function Page({
   children: ReactNode;
   footer?: ReactNode;
   top?: ReactNode;
+  maxWidth?: number;
   onRefresh?: () => void;
   refreshing?: boolean;
   bg?: string;
@@ -407,7 +410,14 @@ export function Page({
   const insets = useSafeAreaInsets();
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: bg, paddingTop: insets.top }}
+      style={{
+        flex: 1,
+        backgroundColor: bg,
+        paddingTop: insets.top,
+        width: "100%",
+        maxWidth,
+        alignSelf: "center",
+      }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       {top && (
@@ -449,15 +459,22 @@ export function Sheet({
   close: () => void;
 }) {
   const ins = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const desktop = Platform.OS === "web" && width >= 768;
   return (
-    <Modal transparent visible animationType="slide" onRequestClose={close}>
+    <Modal
+      transparent
+      visible
+      animationType={desktop ? "fade" : "slide"}
+      onRequestClose={close}
+    >
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{
           flex: 1,
-          justifyContent: "flex-end",
+          justifyContent: desktop ? "center" : "flex-end",
           backgroundColor: "#09292366",
-          paddingTop: ins.top + 24,
+          paddingTop: ins.top + (desktop ? 0 : 16),
         }}
       >
         <Pressable
@@ -471,6 +488,7 @@ export function Sheet({
             maxWidth: 540,
             alignSelf: "center",
             maxHeight: "94%",
+            borderRadius: desktop ? 30 : 0,
             borderTopLeftRadius: 30,
             borderTopRightRadius: 30,
             backgroundColor: C.bg,
@@ -481,6 +499,7 @@ export function Sheet({
             <Round icon={X} label="Close" onPress={close} />
           </View>
           <ScrollView
+            style={{ flexShrink: 1, minHeight: 0 }}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
               padding: 22,
