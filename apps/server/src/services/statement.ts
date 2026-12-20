@@ -110,6 +110,41 @@ export function extract(text: string) {
   return readStatement(text).rows;
 }
 
+// PDF text can list all summary headings first, then all their values.
+// Only follow known summary labels so a transaction date or reference cannot
+// become the starting amount when the opening cell is missing.
+const openingLabel = /^opening\s+bal(?:ance)?\b\.?/i;
+function printedOpening(lines: string[]) {
+  for (const [index, line] of lines.entries()) {
+    const content = line.replace(date, "");
+    const label = content.match(openingLabel);
+    if (!label) continue;
+    let rest = content.slice(label[0].length).trim();
+    for (let i = index; i < Math.min(index + 12, lines.length); i++) {
+      if (i > index) rest = lines[i];
+      if (/total credits?\b/i.test(rest)) {
+        // Some exports put the complete header and its figures on one line.
+        rest = rest.replace(/^\D*?\bclosing balance\b\s*/i, "");
+      }
+      if (date.test(rest)) break;
+      const value = rest.match(
+        /^(?:\(\s*\)\s*)?(?:[:=]\s*)?([+-]?\d+(?:,\d{2,3})*(?:\.\d{1,2})?)(?:\s*(cr|dr)\b)?(?=\s|$)/i,
+      );
+      if (value) {
+        const amount = minor(value[1]);
+        return value[2]?.toLowerCase() === "dr" ? -Math.abs(amount) : amount;
+      }
+      if (
+        rest.replace(
+          /total credits?|interest earned|total debits?|closing balance|[\s()+:=-]/gi,
+          "",
+        )
+      )
+        break;
+    }
+  }
+}
+
 function readStatement(text: string) {
   const rows: Transaction[] = [];
   let prior: number | undefined;
@@ -162,7 +197,11 @@ function readStatement(text: string) {
     )
       credit = false;
     prior = balance;
-    if (/opening balance|closing balance|balance b\/f/i.test(desc)) continue;
+    if (
+      openingLabel.test(desc) ||
+      /opening balance|closing balance|balance b\/f/i.test(desc)
+    )
+      continue;
     const result = transactionSchema.safeParse({
       id: newId(),
       date: parseDay(match[1]),
@@ -203,11 +242,19 @@ function readStatement(text: string) {
       other.recurring = t.recurring = true;
     seen.set(key, t);
   }
+  // A labelled amount also works with a single transaction, a quiet first
+  // day or a statement that lists the newest payments first.
+  const month = rows[0]?.date.slice(0, 7);
+  const printed =
+    month && rows.every((r) => r.date.startsWith(month))
+      ? printedOpening(lines)
+      : undefined;
+  const start = printed ?? (rows.length > 1 ? opening : undefined);
   return {
     rows,
     opening:
-      opening !== undefined && Math.abs(opening) <= 1e12 && rows.length > 1
-        ? { month: rows[0].date.slice(0, 7), amount: opening }
+      start !== undefined && Math.abs(start) <= 1e12
+        ? { month, amount: start }
         : undefined,
   };
 }

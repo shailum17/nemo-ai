@@ -107,13 +107,12 @@ export function Statement({ done }: { done: () => void }) {
     .sort()
     .reverse();
   const opening =
-    result.opening &&
-    months.length === 1 &&
-    months[0] === result.opening.month &&
-    data.openingBalances?.[result.opening.month] === undefined
+    result.opening && months.length === 1 && months[0] === result.opening.month
       ? result.opening
       : undefined;
-  const includeOpening = useOpening ? opening : undefined;
+  const savedOpening = opening && data.openingBalances?.[opening.month];
+  const includeOpening =
+    useOpening && savedOpening === undefined ? opening : undefined;
   const income = total(rows.filter((t) => t.type === "income")),
     out = total(rows.filter((t) => t.type === "expense"));
   const top = [
@@ -157,15 +156,26 @@ export function Statement({ done }: { done: () => void }) {
         {opening && (
           <>
             <Muted>
-              The running balances suggest {fmt(opening.amount)} at the start of{" "}
-              {prettyMonth(opening.month)}. Check it against your statement. Use
-              Money to set a different amount.
+              Detected opening balance for {prettyMonth(opening.month)} ·{" "}
+              {fmt(opening.amount)}
             </Muted>
-            <Chip
-              title={(useOpening ? "✓ " : "") + "Include opening balance"}
-              active={useOpening}
-              onPress={() => confirmOpening(!useOpening)}
-            />
+            {savedOpening === undefined ? (
+              <>
+                <Muted>
+                  Check this amount against your statement before including it.
+                </Muted>
+                <Chip
+                  title={(useOpening ? "✓ " : "") + "Include opening balance"}
+                  active={useOpening}
+                  onPress={() => confirmOpening(!useOpening)}
+                />
+              </>
+            ) : (
+              <Muted>
+                Your saved opening balance of {fmt(savedOpening)} will stay in
+                place. You can edit it in Money.
+              </Muted>
+            )}
           </>
         )}
         {top && (

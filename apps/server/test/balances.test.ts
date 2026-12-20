@@ -23,12 +23,55 @@ function workspace() {
   return data;
 }
 
-test("PDF suggests a monthly opening only for reconciled running balances from day one", async () => {
-  async function preview(text: string[]) {
-    const pdf = await PDFDocument.create();
-    pdf.addPage().drawText(text.join("\n"), { x: 25, y: 500, size: 10 });
-    return statement(Buffer.from(await pdf.save()));
-  }
+async function preview(text: string[]) {
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText(text.join("\n"), { x: 25, y: 500, size: 10 });
+  return statement(Buffer.from(await pdf.save()));
+}
+
+test("PDF reads a labelled opening independently of dates, row order and running balances", async () => {
+  const result = await preview([
+    "Opening balance + Total credits + Interest earned - Total debits = Closing balance",
+    "INR 1,000.90   INR 200   INR 0   INR 1,000   INR 200.90",
+    ...lines.slice(1).reverse(),
+  ]);
+  assert.deepEqual(result.opening, { month, amount: 100090 });
+  assert.equal(result.rows.length, 3);
+  const only = "09/04/2026 Cafe 25.00 DR";
+  assert.deepEqual(
+    (
+      await preview([
+        "Opening balance 1,500.00 Total credits 0 Closing balance 1,475.00",
+        only,
+      ])
+    ).opening,
+    { month, amount: 150000 },
+  );
+  const dated = await preview(["01/04/2026 Opening Bal. 1,500.00", only]);
+  assert.deepEqual(dated.opening, { month, amount: 150000 });
+  assert.equal(dated.rows.length, 1);
+  assert.deepEqual(
+    (await preview(["Opening balance: INR 0.00", only])).opening,
+    { month, amount: 0 },
+  );
+  assert.deepEqual(
+    (await preview(["Opening Balance", "125.50 Dr", only])).opening,
+    { month, amount: -12550 },
+  );
+  assert.equal((await preview(["Opening balance", only])).opening, undefined);
+  assert.equal(
+    (
+      await preview([
+        "Opening balance 300.00",
+        only,
+        "01/05/2026 Taxi 10.00 DR",
+      ])
+    ).opening,
+    undefined,
+  );
+});
+
+test("PDF infers an unlabelled opening only for reconciled running balances from day one", async () => {
   const result = await preview(lines);
   assert.equal(result.rows.length, 4);
   assert.deepEqual(result.opening, { month, amount: 100000 });
